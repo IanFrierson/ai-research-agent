@@ -32,10 +32,13 @@ def _style(fig, title, height=340, y_title=None):
         showlegend=False,
         hoverlabel=dict(font_size=13),
         bargap=0.35,
+        dragmode=False,  # on phones, swiping over a chart scrolls the page instead of zooming
+        font=dict(size=12),
     )
-    fig.update_xaxes(showgrid=False, zeroline=False)
+    fig.update_xaxes(showgrid=False, zeroline=False, fixedrange=True, automargin=True)
     fig.update_yaxes(gridcolor="rgba(128,128,128,0.15)", zeroline=True,
-                     zerolinecolor="rgba(128,128,128,0.4)", title=y_title)
+                     zerolinecolor="rgba(128,128,128,0.4)", title=y_title,
+                     fixedrange=True, automargin=True)
     fig.update_traces(marker_line_width=0, selector=dict(type="bar"))
     return fig
 
@@ -55,14 +58,14 @@ def price_chart(history: pd.Series, ticker: str, perf: dict, ratings: dict):
     high = perf.get("52_week_high")
     if high:
         fig.add_hline(y=high, line=dict(color=GRAY, width=1, dash="dot"),
-                      annotation_text=f"52-wk high ${high:,.2f}", annotation_position="top left",
+                      annotation_text=f"52-wk high ${high:,.0f}", annotation_position="top left",
                       annotation_font_color=TEXT_GRAY)
     target = ratings.get("target_mean")
     if target:
         fig.add_hline(y=target, line=dict(color=ORANGE, width=1.5, dash="dash"),
-                      annotation_text=f"Avg analyst target ${target:,.2f}",
+                      annotation_text=f"Avg target ${target:,.0f}",
                       annotation_position="bottom right", annotation_font_color=TEXT_GRAY)
-    _style(fig, f"{ticker} stock price, last 12 months", height=380, y_title="Price ($)")
+    _style(fig, f"{ticker} price, last 12 months", height=340, y_title="Price ($)")
     fig.update_layout(hovermode="x unified")
     return fig
 
@@ -97,29 +100,35 @@ def analyst_range_chart(ratings: dict):
     fig.add_trace(go.Scatter(  # the range bar
         x=[low, high], y=[0, 0], mode="lines+markers+text",
         line=dict(color=GRAY, width=10), marker=dict(size=10, color=GRAY),
-        text=[f"Low ${low:,.0f}", f"High ${high:,.0f}"], textposition="bottom center",
+        text=[f"Low ${low:,.0f}", f"High ${high:,.0f}"], textposition=["top right", "top left"],
         hoverinfo="skip",
     ))
     if mean:
         fig.add_trace(go.Scatter(
             x=[mean], y=[0], mode="markers+text",
             marker=dict(size=18, color=ORANGE, symbol="diamond", line=dict(color="white", width=2)),
-            text=[f"Avg target ${mean:,.0f}"], textposition="top center",
+            text=[f"Target ${mean:,.0f}"], textposition="top center",
             hovertemplate="Average target $%{x:,.2f}<extra></extra>",
         ))
     if price:
         fig.add_trace(go.Scatter(
             x=[price], y=[0], mode="markers+text",
             marker=dict(size=16, color=BLUE, line=dict(color="white", width=2)),
-            text=[f"Price now ${price:,.0f}"], textposition="bottom center",
+            text=[f"Now ${price:,.0f}"], textposition="bottom center",
             hovertemplate="Current price $%{x:,.2f}<extra></extra>",
         ))
     n = ratings.get("number_of_analysts")
     rating = (ratings.get("consensus_rating") or "").replace("_", " ").title()
-    subtitle = f" ({n} analysts, consensus {rating})" if n else ""
-    _style(fig, f"Analyst price targets{subtitle}", height=220)
+    subtitle = f"<br><sup>{n} analysts, consensus {rating}</sup>" if n else ""
+    _style(fig, f"Analyst price targets{subtitle}", height=240)
     fig.update_yaxes(visible=False, range=[-1, 1])
     fig.update_xaxes(title="Price ($)", showgrid=True, gridcolor="rgba(128,128,128,0.15)")
+    fig.update_layout(margin=dict(l=30, r=30, t=60, b=10))
+    # pad both ends so the Low and High labels don't get cut off on narrow screens
+    lo_end = min(v for v in [low, price, mean] if v)
+    hi_end = max(v for v in [high, price, mean] if v)
+    pad = (hi_end - lo_end) * 0.15
+    fig.update_xaxes(range=[lo_end - pad, hi_end + pad])
     return fig
 
 
@@ -196,7 +205,7 @@ def growth_vs_valuation(comp: dict, target: str):
                        "P/E %{y:.1f}x<br>Market cap $%{customdata[0]:,.0f}B<extra></extra>"),
     ))
     pe_label = "Forward P/E" if pe_col == "pe_forward_x" else "Trailing P/E"
-    _style(fig, "Growth vs. valuation (bubble size = market cap)", height=400, y_title=f"{pe_label} (x)")
-    fig.update_xaxes(title="Revenue growth, year over year (%)", showgrid=True,
+    _style(fig, "Growth vs. valuation<br><sup>Bubble size = market cap</sup>", height=380, y_title=f"{pe_label} (x)")
+    fig.update_xaxes(title="Revenue growth YoY (%)", showgrid=True,
                      gridcolor="rgba(128,128,128,0.15)")
     return fig

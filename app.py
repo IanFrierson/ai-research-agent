@@ -25,6 +25,30 @@ from agent import research
 
 st.set_page_config(page_title="AI Company Research Agent", page_icon="📈", layout="wide")
 
+# Phone friendly tweaks. On small screens, trim the empty space around the page
+# and shrink the big numbers so four of them fit nicely in a 2 x 2 grid.
+st.markdown(
+    """
+    <style>
+    @media (max-width: 640px) {
+        .block-container { padding: 2.5rem 0.8rem 2rem 0.8rem !important; }
+        h1 { font-size: 1.6rem !important; }
+        [data-testid="stMetricValue"] { font-size: 1.35rem !important; }
+        [data-testid="stMetricLabel"] p { font-size: 0.8rem !important; }
+        /* keep metric pairs side by side instead of stacking 4 tall rows */
+        [data-testid="stHorizontalBlock"]:has([data-testid="stMetric"]) {
+            flex-wrap: nowrap !important; gap: 0.5rem !important;
+        }
+        [data-testid="stHorizontalBlock"]:has([data-testid="stMetric"]) > div {
+            min-width: 0 !important; width: 50% !important; flex: 1 1 50% !important;
+        }
+        button[data-baseweb="tab"] { padding-left: 0.4rem; padding-right: 0.4rem; }
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
 st.title("📈 AI Company Research Agent")
 st.caption(
     "Type a ticker and an AI agent researches the company on its own. It pulls "
@@ -43,29 +67,31 @@ def get_secret(name: str):
 
 
 # ---------------------------------------------------------------------------
-# Sidebar. Password gate and API key
+# Password gate and API key. Shown on the main page (not the sidebar) because
+# on a phone the sidebar is hidden and people miss it.
 # ---------------------------------------------------------------------------
 
+app_password = get_secret("APP_PASSWORD")
+if app_password and not st.session_state.get("unlocked"):
+    with st.form("login"):
+        entered = st.text_input("Password", type="password", placeholder="Enter the app password")
+        if st.form_submit_button("Unlock", type="primary", width="stretch"):
+            if entered == app_password:
+                st.session_state["unlocked"] = True
+                st.rerun()
+            else:
+                st.error("Wrong password.")
+    st.stop()
+
+api_key = get_secret("ANTHROPIC_API_KEY")
+if not api_key:
+    api_key = st.text_input(
+        "Anthropic API key",
+        type="password",
+        help="Get one at console.anthropic.com. It's only used for this session.",
+    )
+
 with st.sidebar:
-    st.header("Settings")
-
-    # Optional password so strangers can't spend your API credits
-    app_password = get_secret("APP_PASSWORD")
-    if app_password:
-        entered = st.text_input("App password", type="password")
-        if entered != app_password:
-            st.info("Enter the password to use the app.")
-            st.stop()
-
-    api_key = get_secret("ANTHROPIC_API_KEY")
-    if not api_key:
-        api_key = st.text_input(
-            "Anthropic API key",
-            type="password",
-            help="Get one at console.anthropic.com. It's only used for this session.",
-        )
-
-    st.divider()
     st.markdown(
         "**How it works**\n\n"
         "1. Claude gets a goal and a set of tools\n"
@@ -128,7 +154,7 @@ if submitted:
         st.warning("Type a ticker or company name first.")
         st.stop()
     if not api_key:
-        st.warning("Add your Anthropic API key in the sidebar first.")
+        st.warning("Add your Anthropic API key above first.")
         st.stop()
 
     tool_data = {}  # saves each tool's output so we can chart it
@@ -176,11 +202,13 @@ if result:
     ticker = data.get("get_price_performance", {}).get("input", {}).get("ticker")
 
     # Top row of key numbers
-    m1, m2, m3, m4 = st.columns(4)
+    # Two rows of two. Fits a phone screen and still looks clean on a laptop.
+    m1, m2 = st.columns(2)
     m1.metric("Price", fmt(perf.get("current_price"), "$"),
               f"{perf['change_1_year_pct']}% 1Y" if perf.get("change_1_year_pct") is not None else None)
     m2.metric("Revenue (TTM)", fmt(fin.get("revenue_ttm_billions"), "$", "B"),
               f"{fin['revenue_growth_yoy_pct']}% YoY" if fin.get("revenue_growth_yoy_pct") is not None else None)
+    m3, m4 = st.columns(2)
     m3.metric("P/E (trailing)", fmt(fin.get("pe_trailing_x"), suffix="x"))
     m4.metric("Avg Analyst Target", fmt(ratings.get("target_mean"), "$"),
               f"{ratings['upside_to_mean_target_pct']}% upside" if ratings.get("upside_to_mean_target_pct") is not None else None)
@@ -192,7 +220,8 @@ if result:
 
     def show(fig):
         if fig is not None:
-            st.plotly_chart(fig, width="stretch", theme="streamlit")
+            st.plotly_chart(fig, width="stretch", theme="streamlit",
+                            config={"displayModeBar": False, "scrollZoom": False})
 
     # ---- Dashboard tab. All the visuals ----
     with tab_dash:
