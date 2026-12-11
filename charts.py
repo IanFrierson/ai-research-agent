@@ -64,8 +64,22 @@ def price_chart(history: pd.Series, ticker: str, perf: dict, ratings: dict):
     if target:
         fig.add_hline(y=target, line=dict(color=ORANGE, width=1.5, dash="dash"),
                       annotation_text=f"Avg target ${target:,.0f}",
-                      annotation_position="bottom right", annotation_font_color=TEXT_GRAY)
+                      annotation_position="bottom left", annotation_font_color=TEXT_GRAY)
     _style(fig, f"{ticker} price, last 12 months", height=340, y_title="Price ($)")
+    # Labels sit on the left, where the line is usually lower, so they don't cover it.
+    # If the stock spent the early months near the top, put them on the right instead.
+    values = [v for v in [high, target] if v]
+    if values and len(history):
+        early = history.iloc[: max(1, len(history) // 4)]
+        if early.max() >= min(values) * 0.97:
+            for a in fig.layout.annotations:
+                a.xanchor = "right"
+                a.x = 1
+    # A little headroom so the line and labels don't touch the top edge
+    top = max([float(history.max())] + values)
+    bottom = float(history.min())
+    pad = (top - bottom) * 0.08
+    fig.update_yaxes(range=[bottom - pad, top + pad])
     fig.update_layout(hovermode="x unified")
     return fig
 
