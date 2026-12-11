@@ -2,7 +2,19 @@
 
 An AI agent that researches any public company and writes a one-page investment brief on its own.
 
-You give it a ticker. It decides which tools to use, pulls the company profile, financials, stock performance and analyst price targets, picks the company's closest competitors and compares them, searches the web for recent news, and writes a structured report with a bull case, bear case and a list of clickable sources. Work that takes a person 30+ minutes takes the agent about a minute.
+You give it a ticker. It decides which tools to use, pulls the company profile, financials, stock performance and analyst price targets, picks the company's closest competitors and compares them, searches the web for recent news, and writes a structured report with a bull case, bear case and a list of clickable sources.
+
+## Demo
+
+**Live app** with free sample reports, no login needed. [Open the app](https://ian-research-agent.streamlit.app/)
+
+**Read a real report** the agent wrote in the [examples folder](examples/).
+
+![Agent working through each step live](docs/live-steps.png)
+
+![Interactive dashboard with 9 charts](docs/dashboard.png)
+
+![Works on phones](docs/mobile.png)
 
 ```
 python agent.py NVDA
@@ -47,13 +59,13 @@ This is not a chatbot. It's an agent loop.
 
 Nothing tells it what order to go in. If a tool fails, it gets the error and works around it.
 
-| File | What it does |
-|---|---|
-| `agent.py` | The agent loop and the instructions for the AI |
-| `tools.py` | The 5 data tools (profile, financials, price performance, analyst ratings, competitor comparison) and their descriptions |
-| `app.py` | The Streamlit webpage |
-| `charts.py` | The 9 Plotly charts on the dashboard |
-| `reports/` | Finished briefs get saved here (terminal version) |
+| File        | What it does                                                                                                             |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `agent.py`  | The agent loop and the instructions for the AI                                                                           |
+| `tools.py`  | The 5 data tools (profile, financials, price performance, analyst ratings, competitor comparison) and their descriptions |
+| `app.py`    | The Streamlit webpage                                                                                                    |
+| `charts.py` | The 9 Plotly charts on the dashboard                                                                                     |
+| `reports/`  | Finished briefs get saved here (terminal version)                                                                        |
 
 ## Setup
 
@@ -93,6 +105,7 @@ Build it in stages. Each stage is a commit you can show.
 Ran it on Apple and reviewed the report for weak spots.
 
 **Stage 2. Fix what the first reports got wrong** ✅
+
 - Added a clickable sources list built from the pages the agent actually cited
 - Labeled every number with its unit so the agent stops guessing (the first version misread dividend yield)
 - Forced exact dates instead of "Thursday" or "last week"
@@ -100,18 +113,22 @@ Ran it on Apple and reviewed the report for weak spots.
 - Added a competitor comparison tool, where the agent picks the rivals itself
 
 **Stage 2.5. More data**
+
 - Earnings history and upcoming earnings date
 
 **Stage 3. Make it smarter**
+
 - Have the agent check its own work and fix missing sections before finishing
 - Track cost and time per report
 
 **Stage 4. Give it a face** ✅
+
 - Built a Streamlit web app with live progress and an interactive chart dashboard
 - Next, deploy it to Streamlit Community Cloud so recruiters can try it with one click
 - Later, rebuild the frontend in React with a FastAPI backend
 
 **Stage 5. Prove it works**
+
 - Run 20 companies and measure time saved vs doing it by hand
 - Write a LinkedIn post with a demo GIF
 

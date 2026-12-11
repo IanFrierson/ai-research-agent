@@ -9,8 +9,10 @@ something. st.session_state is how we remember things (like the finished report)
 between those reruns.
 """
 
+import glob
 import json
 import os
+from datetime import date
 
 import pandas as pd
 import streamlit as st
@@ -67,29 +69,69 @@ def get_secret(name: str):
 
 
 # ---------------------------------------------------------------------------
-# Password gate and API key. Shown on the main page (not the sidebar) because
-# on a phone the sidebar is hidden and people miss it.
+# Sample reports. Anyone can view these without a password, and they cost
+# nothing because they load a saved run instead of calling the API.
+# ---------------------------------------------------------------------------
+
+EXAMPLES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "examples")
+
+
+def list_samples() -> dict:
+    """Map a label like 'AAPL (Dec 10, 2026)' to its saved JSON file."""
+    samples = {}
+    for path in sorted(glob.glob(os.path.join(EXAMPLES_DIR, "*.json"))):
+        try:
+            with open(path, encoding="utf-8") as f:
+                meta = json.load(f)
+            label = f"{meta['company'].upper()} ({meta.get('date', 'saved run')})"
+            samples[label] = path
+        except Exception:
+            continue
+    return samples
+
+
+def save_sample(result: dict, history: pd.DataFrame | None) -> str:
+    """Save a finished run so it can be shown later as a free sample."""
+    os.makedirs(EXAMPLES_DIR, exist_ok=True)
+    name = "".join(c for c in result["company"] if c.isalnum()).upper() or "SAMPLE"
+    payload = dict(result)
+    payload["date"] = f"{date.today():%b %d, %Y}"
+    if history is not None and not history.empty:
+        col = history.columns[0]
+        payload["price_history"] = {
+            "ticker": col,
+            "dates": [d.strftime("%Y-%m-%d") for d in history.index],
+            "close": [round(float(v), 2) for v in history[col]],
+        }
+    with open(os.path.join(EXAMPLES_DIR, f"{name}.json"), "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=1, default=str)
+    # A readable copy that shows up nicely on GitHub
+    with open(os.path.join(EXAMPLES_DIR, f"{name}_report.md"), "w", encoding="utf-8") as f:
+        f.write(result["report"])
+    return name
+
+
+samples = list_samples()
+if samples:
+    with st.container(border=True):
+        st.markdown("**👀 See it in action, no password needed**")
+        s1, s2 = st.columns([3, 1])
+        choice = s1.selectbox("Sample report", list(samples), label_visibility="collapsed")
+        if s2.button("View sample", width="stretch"):
+            with open(samples[choice], encoding="utf-8") as f:
+                st.session_state["result"] = json.load(f)
+            st.session_state["result"]["is_sample"] = True
+
+
+# ---------------------------------------------------------------------------
+# Password gate and API key. Only needed to research a NEW ticker, since that
+# calls the paid API. Shown on the main page because phones hide the sidebar.
 # ---------------------------------------------------------------------------
 
 app_password = get_secret("APP_PASSWORD")
-if app_password and not st.session_state.get("unlocked"):
-    with st.form("login"):
-        entered = st.text_input("Password", type="password", placeholder="Enter the app password")
-        if st.form_submit_button("Unlock", type="primary", width="stretch"):
-            if entered == app_password:
-                st.session_state["unlocked"] = True
-                st.rerun()
-            else:
-                st.error("Wrong password.")
-    st.stop()
+unlocked = not app_password or st.session_state.get("unlocked", False)
 
 api_key = get_secret("ANTHROPIC_API_KEY")
-if not api_key:
-    api_key = st.text_input(
-        "Anthropic API key",
-        type="password",
-        help="Get one at console.anthropic.com. It's only used for this session.",
-    )
 
 with st.sidebar:
     st.markdown(
@@ -131,7 +173,7 @@ COLUMN_NAMES = {
 def price_history(ticker: str) -> pd.DataFrame:
     """One year of closing prices. Cached for an hour so reruns are fast."""
     hist = yf.Ticker(ticker).history(period="1y")
-    return hist[["Close"]].rename(columns={"Close": ticker})
+    return hist[["Close"]].dropna().rename(columns={"Close": ticker})
 
 
 def fmt(value, prefix="", suffix=""):
@@ -142,12 +184,31 @@ def fmt(value, prefix="", suffix=""):
 # Input form
 # ---------------------------------------------------------------------------
 
-with st.form("research_form"):
-    col1, col2 = st.columns([4, 1])
-    company = col1.text_input(
-        "Ticker or company name", placeholder="e.g. NVDA, Costco, TSLA", label_visibility="collapsed"
-    )
-    submitted = col2.form_submit_button("Research", type="primary", width="stretch")
+if not unlocked:
+    with st.expander("🔒 Research a new ticker (password required)"):
+        with st.form("login"):
+            entered = st.text_input("Password", type="password", placeholder="Enter the app password")
+            if st.form_submit_button("Unlock", type="primary", width="stretch"):
+                if entered == app_password:
+                    st.session_state["unlocked"] = True
+                    st.rerun()
+                else:
+                    st.error("Wrong password.")
+    submitted = False
+    company = ""
+else:
+    if not api_key:
+        api_key = st.text_input(
+            "Anthropic API key",
+            type="password",
+            help="Get one at console.anthropic.com. It's only used for this session.",
+        )
+    with st.form("research_form"):
+        col1, col2 = st.columns([4, 1])
+        company = col1.text_input(
+            "Ticker or company name", placeholder="e.g. NVDA, Costco, TSLA", label_visibility="collapsed"
+        )
+        submitted = col2.form_submit_button("Research", type="primary", width="stretch")
 
 if submitted:
     if not company.strip():
@@ -195,6 +256,8 @@ if submitted:
 result = st.session_state.get("result")
 
 if result:
+    if result.get("is_sample"):
+        st.info(f"Showing a saved sample run from {result.get('date', 'an earlier date')}. Numbers reflect that day.")
     data = result["data"]
     perf = data.get("get_price_performance", {}).get("output", {})
     fin = data.get("get_financials", {}).get("output", {})
@@ -228,7 +291,12 @@ if result:
         if ticker:
             t = ticker.upper()
             try:
-                show(charts.price_chart(price_history(t)[t], t, perf, ratings))
+                saved = result.get("price_history")
+                if saved:
+                    series = pd.Series(saved["close"], index=pd.to_datetime(saved["dates"]))
+                else:
+                    series = price_history(t)[t]
+                show(charts.price_chart(series, t, perf, ratings))
             except Exception as e:
                 st.info(f"Couldn't load the price chart ({e}).")
 
@@ -256,13 +324,25 @@ if result:
 
     # ---- Report tab. The written brief ----
     with tab_report:
-        st.markdown(result["report"])
+        # Escape dollar signs so Streamlit doesn't read "$1 ... $2" as a math formula
+        st.markdown(result["report"].replace("$", "\\$"))
         st.download_button(
             "Download report (.md)",
             data=result["report"],
             file_name=f"{result['company'].upper().replace(' ', '_')}_report.md",
             mime="text/markdown",
         )
+        if unlocked and not result.get("is_sample"):
+            if st.button("Save as a sample report"):
+                hist = None
+                t_sym = data.get("get_price_performance", {}).get("input", {}).get("ticker")
+                if t_sym:
+                    try:
+                        hist = price_history(t_sym.upper())
+                    except Exception:
+                        pass
+                name = save_sample(result, hist)
+                st.success(f"Saved to examples/{name}.json and examples/{name}_report.md. Push to GitHub to make it public.")
 
     # ---- Raw data tab. Tables of everything the tools returned ----
     with tab_data:
@@ -277,4 +357,7 @@ if result:
                 st.subheader(label)
                 st.dataframe(pd.Series(out, name="value").astype(str), width="stretch")
 else:
-    st.info("Enter a ticker above to start. A full report takes about a minute.")
+    if unlocked:
+        st.info("Enter a ticker above to start. A full report takes about a minute.")
+    else:
+        st.info("Pick a sample above to see a full report and dashboard.")

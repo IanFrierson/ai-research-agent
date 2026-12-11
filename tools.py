@@ -90,7 +90,10 @@ def get_price_performance(ticker: str) -> dict:
     if hist.empty:
         return {"error": f"No price history found for {ticker}"}
 
-    close = hist["Close"]
+    # Yahoo sometimes adds an empty row for today, so drop missing prices first
+    close = hist["Close"].dropna()
+    if close.empty:
+        return {"error": f"No price history found for {ticker}"}
     current = float(close.iloc[-1])
 
     def pct_change(days_back: int):

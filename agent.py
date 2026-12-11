@@ -19,6 +19,30 @@ import anthropic
 
 from tools import TOOL_FUNCTIONS, TOOL_SCHEMAS
 
+
+def load_saved_key():
+    """
+    If ANTHROPIC_API_KEY isn't set in the terminal, read it from
+    .streamlit/secrets.toml so you don't have to retype it every time.
+    That file is listed in .gitignore, so it never gets pushed to GitHub.
+    """
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        return
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".streamlit", "secrets.toml")
+    if not os.path.exists(path):
+        return
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            name, _, value = line.partition("=")
+            if name.strip() == "ANTHROPIC_API_KEY":
+                key = value.strip().strip('"').strip("'")
+                if key and key != "paste-your-key-here":
+                    os.environ["ANTHROPIC_API_KEY"] = key
+                return
+
+
+load_saved_key()
+
 MODEL = "claude-sonnet-5-5"
 MAX_STEPS = 20  # safety limit so the agent can't loop forever
 
@@ -120,8 +144,14 @@ def research(company: str, on_event=print_event, api_key: str = None) -> str:
     Run the agent. on_event gets called as the agent works so a terminal or a
     webpage can show progress. Event kinds are tool, search, tool_result and done.
     """
-    # Uses api_key if given, otherwise reads ANTHROPIC_API_KEY from your environment
-    client = anthropic.Anthropic(api_key=api_key) if api_key else anthropic.Anthropic()
+    # Uses api_key if given, otherwise reads ANTHROPIC_API_KEY from your environment.
+    # Pasted keys often pick up hidden spaces, line breaks or curly quotes, which
+    # break the connection, so strip anything that can't be part of a real key.
+    key = api_key or os.environ.get("ANTHROPIC_API_KEY") or ""
+    key = "".join(c for c in key if c.isascii() and not c.isspace()).strip("\"'")
+    if not key:
+        raise ValueError("No Anthropic API key found. Set ANTHROPIC_API_KEY or paste it into the app.")
+    client = anthropic.Anthropic(api_key=key)
 
     messages = [{
         "role": "user",
